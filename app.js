@@ -2,7 +2,7 @@
 // Todos os dados ficam no aparelho (IndexedDB). O app não usa internet nem IA:
 // o envio para outras plataformas é feito pelo usuário com o ZIP gerado.
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
 
@@ -490,7 +490,7 @@ async function buildDocx(op, vist, fotos, names) {
   // A4 paisagem: 16838 x 11906 DXA; margens de 720 → largura útil 15398.
   const W = 15398;
   const geral = [
-    ['Código da Obra', op.numero], ['Dono da Obra', op.tomador], ['Empreiteiro', op.empreiteiro || '—'],
+    ['Código da Obra', op.numero], ['Empreiteiro', op.empreiteiro || '—'],
     ['Empreendimento', op.empreendimento],
     ['Vistoria', `${codVist(vist)}${vist.identificacao ? ' — ' + vist.identificacao : ''}`],
     ['Data da vistoria', fmtDate(vist.data)],
@@ -553,7 +553,7 @@ function buildKml(op, vist, fotos, names) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
   <name>${xml(`${op.numero} ${codVist(vist)} ${fmtDate(vist.data)}${vist.identificacao ? ' - ' + vist.identificacao : ''}`)}</name>
-  <description>${xml(`${op.empreendimento} | ${op.tomador}${op.empreiteiro ? ' | ' + op.empreiteiro : ''}. Setas: direção da câmera (ver a referência de norte em cada foto).`)}</description>
+  <description>${xml(`${op.empreendimento}${op.empreiteiro ? ' | ' + op.empreiteiro : ''}. Setas: direção da câmera (ver a referência de norte em cada foto).`)}</description>
 ${marcas.join('\n')}
 </Document></kml>
 `;
@@ -596,7 +596,6 @@ async function renderCadastro(editId) {
   if (editId && !ed) return location.replace('#/');
   setHeader(ed ? 'Editar obra' : 'Cadastrar obra', ed ? '#/op/' + ed.id : '#/');
   view.innerHTML = `<div class="card">
-    <label>Dono da Obra *</label><input id="tom" maxlength="256" autocomplete="off" value="${esc(ed?.tomador || '')}">
     <label>Código da Obra *</label><input id="num" maxlength="60" autocomplete="off" value="${esc(ed?.numero || '')}">
     <label>Empreiteiro</label><input id="empr" maxlength="256" autocomplete="off" value="${esc(ed?.empreiteiro || '')}">
     <label>Empreendimento *</label><input id="emp" maxlength="256" autocomplete="off" value="${esc(ed?.empreendimento || '')}">
@@ -604,11 +603,11 @@ async function renderCadastro(editId) {
     ${ed ? '<p class="muted small">As alterações valem também para as vistorias já registradas desta obra e para os próximos ZIPs gerados. ZIPs já baixados não mudam.</p>' : ''}`;
   if (ed) $('#cancelarEd').onclick = () => location.replace('#/op/' + ed.id);
   $('#salvar').onclick = async () => {
-    const tomador = $('#tom').value.trim(), numero = $('#num').value.trim(), empreendimento = $('#emp').value.trim(), empreiteiro = $('#empr').value.trim();
-    if (!tomador || !numero || !empreendimento) return toast('Preencha dono da obra, código da obra e empreendimento.');
+    const numero = $('#num').value.trim(), empreendimento = $('#emp').value.trim(), empreiteiro = $('#empr').value.trim();
+    if (!numero || !empreendimento) return toast('Preencha código da obra e empreendimento.');
     if ((await all('ops')).some(o => norm(o.numero) === norm(numero) && o.id !== ed?.id)) return toast('Já existe uma obra com esse código.', 4000);
-    if (ed) { Object.assign(ed, { tomador, numero, empreiteiro, empreendimento, atualizadoEm: Date.now() }); await put('ops', ed); toast('Obra atualizada.'); return location.replace('#/op/' + ed.id); }
-    const op = { id: uid(), tomador, numero, empreiteiro, empreendimento, vistSeq: 0, criadoEm: Date.now() };
+    if (ed) { Object.assign(ed, { numero, empreiteiro, empreendimento, atualizadoEm: Date.now() }); await put('ops', ed); toast('Obra atualizada.'); return location.replace('#/op/' + ed.id); }
+    const op = { id: uid(), numero, empreiteiro, empreendimento, vistSeq: 0, criadoEm: Date.now() };
     await put('ops', op);
     location.replace('#/op/' + op.id);
   };
@@ -617,13 +616,13 @@ async function renderCadastro(editId) {
 async function renderSelecionar() {
   setHeader('Selecionar obra', '#/');
   const ops = (await all('ops')).sort((a, b) => a.numero.localeCompare(b.numero));
-  view.innerHTML = `<input id="q" type="search" placeholder="Buscar por dono, empreiteiro, código ou empreendimento" autocomplete="off">
+  view.innerHTML = `<input id="q" type="search" placeholder="Buscar por código, empreendimento ou empreiteiro" autocomplete="off">
     <div id="res" style="margin-top:12px"></div>`;
   const draw = () => {
     const q = norm($('#q').value), qd = $('#q').value.replace(/\D/g, '');
-    const list = ops.filter(o => !q || norm(o.tomador).includes(q) || norm(o.empreiteiro).includes(q) || norm(o.empreendimento).includes(q) || norm(o.numero).includes(q) || (qd && o.numero.replace(/\D/g, '').includes(qd)));
+    const list = ops.filter(o => !q || norm(o.empreiteiro).includes(q) || norm(o.empreendimento).includes(q) || norm(o.numero).includes(q) || (qd && o.numero.replace(/\D/g, '').includes(qd)));
     $('#res').innerHTML = list.length ? list.map(o => `<div class="card list-item" data-id="${o.id}">
-      <div><b>${esc(o.numero)}</b><div>${esc(o.empreendimento)}</div><div class="muted small">${esc(o.tomador)}${o.empreiteiro ? ' · ' + esc(o.empreiteiro) : ''}</div></div><button class="trash" data-del="${o.id}" aria-label="Excluir">${ICON.lixeira}</button></div>`).join('')
+      <div><b>${esc(o.numero)}</b><div>${esc(o.empreendimento)}</div>${o.empreiteiro ? `<div class="muted small">${esc(o.empreiteiro)}</div>` : ''}</div><button class="trash" data-del="${o.id}" aria-label="Excluir">${ICON.lixeira}</button></div>`).join('')
       : `<p class="muted">${ops.length ? 'Nenhuma obra encontrada.' : 'Nenhuma obra cadastrada.'}</p>`;
     $('#res').querySelectorAll('[data-id]').forEach(el => el.onclick = e => {
       if (e.target.closest('[data-del]')) return excluirOperacao(el.dataset.id);
@@ -646,7 +645,7 @@ async function renderOp(id) {
   startGeo();
   const abertas = (await byIndex('vists', 'opId', id)).filter(v => v.status === 'aberta');
   view.innerHTML = `
-    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}${op.empreiteiro ? ' · Empreiteiro: ' + esc(op.empreiteiro) : ''}</div></div>
+    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div>${op.empreiteiro ? `<div class="muted small">Empreiteiro: ${esc(op.empreiteiro)}</div>` : ''}</div>
       <button class="edit" id="editarOp" aria-label="Editar obra">${ICON.lapis}</button></div>
     <button class="btn big" id="rapido">📷 INICIAR VISTORIA</button>
     <button class="btn big sec" id="pausada">CONTINUAR VISTORIA PAUSADA${abertas.length ? ` (${abertas.length})` : ''}</button>
@@ -851,7 +850,7 @@ async function renderConsulta(opId) {
   const op = await get('ops', opId); if (!op) return location.replace('#/');
   setHeader('Consultar vistorias', '#/op/' + opId);
   const vists = await byIndex('vists', 'opId', opId);
-  view.innerHTML = `<div class="card"><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}${op.empreiteiro ? ' · Empreiteiro: ' + esc(op.empreiteiro) : ''}</div></div>
+  view.innerHTML = `<div class="card"><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div>${op.empreiteiro ? `<div class="muted small">Empreiteiro: ${esc(op.empreiteiro)}</div>` : ''}</div>
     <div class="card">
       <div class="row2"><div><label>Data (de)</label><input id="fDe" type="date"></div><div><label>Data (até)</label><input id="fAte" type="date"></div></div>
       <div class="stack"><button class="btn sec" id="limpar">Limpar filtros</button></div></div>
@@ -881,7 +880,7 @@ async function renderConsulta(opId) {
 const statusBadge = v => v.status === 'aberta' ? '<span class="badge warn">pausada</span>'
   : v.dadosExcluidosEm ? '<span class="badge">dados excluídos</span>' : '<span class="badge ok">concluída</span>';
 const avisoDadosExcluidos = v => dialog({ title: 'Dados excluídos',
-  html: `<p>As fotos e os dados desta vistoria foram excluídos pelo usuário em ${fmtDT(v.dadosExcluidosEm)}.</p><p class="muted">Ficaram registrados apenas a obra, o empreendimento, o dono da obra, a data e a identificação da vistoria.</p>`,
+  html: `<p>As fotos e os dados desta vistoria foram excluídos pelo usuário em ${fmtDT(v.dadosExcluidosEm)}.</p><p class="muted">Ficaram registrados apenas a obra, o empreendimento, a data e a identificação da vistoria.</p>`,
   buttons: [{ label: 'OK', value: true }] });
 async function excluirOperacao(opId) {
   const op = await get('ops', opId);
@@ -920,7 +919,7 @@ async function renderVistoria(id, params) {
   view.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>Vistoria ${codVist(vist)} · ${fmtDate(vist.data)}</b>${statusBadge(vist)}</div>
-      <div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)} · ${esc(op.numero)}</div>
+      <div>${esc(op.empreendimento)}</div><div class="muted small">${op.empreiteiro ? esc(op.empreiteiro) + ' · ' : ''}${esc(op.numero)}</div>
       <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${vist.identificacao ? esc(vist.identificacao) : '<span class="muted">Sem identificação</span>'}</span>
         <button class="edit" id="editarIdent" aria-label="Editar identificação">${ICON.lapis}</button></div>
       <div class="muted small" style="margin-top:6px">${fotos.length} foto(s)${vist.concluidoEm ? ' · concluída em ' + fmtDT(vist.concluidoEm) : ''}</div>
@@ -1018,12 +1017,12 @@ async function excluirFotos(vistId) {
   if (a === 'no') return;
   if (a === 'zip') { const f = await gerarZip(vistId); if (!f) return; }
   const b = await dialog({ title: 'Confirmar exclusão',
-    html: '<p>Serão apagados do celular: fotos, coordenadas e observações.</p><p>Fica registrado apenas: obra, empreendimento, dono da obra, data e identificação da vistoria. A vistoria continuará aparecendo na consulta, mas <b>não será mais possível ver os detalhes nem gerar um novo ZIP</b>.</p><p class="muted">ZIPs já gerados e salvos não são afetados.</p>',
+    html: '<p>Serão apagados do celular: fotos, coordenadas e observações.</p><p>Fica registrado apenas: obra, empreendimento, data e identificação da vistoria. A vistoria continuará aparecendo na consulta, mas <b>não será mais possível ver os detalhes nem gerar um novo ZIP</b>.</p><p class="muted">ZIPs já gerados e salvos não são afetados.</p>',
     buttons: [{ label: 'Excluir fotos e dados', value: true, cls: 'danger' }, { label: 'Cancelar', value: false, cls: 'sec' }] });
   if (!b) return;
   for (const f of await byIndex('fotos', 'vistId', vistId)) await del('fotos', f.id);
   const v = await get('vists', vistId);
-  // Mantém só o vínculo com a obra (código, empreendimento, dono), o código, a data e a identificação.
+  // Mantém só o vínculo com a obra (código, empreendimento), o código, a data e a identificação.
   const resto = { id: v.id, opId: v.opId, seq: v.seq, data: v.data, identificacao: v.identificacao || '', status: v.status, criadoEm: v.criadoEm, dadosExcluidosEm: Date.now() };
   await put('vists', resto);
   toast('Fotos e dados excluídos do celular.');
