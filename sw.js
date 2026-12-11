@@ -3,7 +3,7 @@
 // Prefixo próprio: outros apps no mesmo domínio (ex.: Vistor.IA) dividem o armazenamento de cache;
 // este app só cria, usa e apaga caches com este prefixo.
 const PREFIX = 'trcf-vistorias-';
-const CACHE = PREFIX + 'v1.0.0';
+const CACHE = PREFIX + 'v1.0.1';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'vendor/piexif.js',
   'vendor/docx.mjs', 'vendor/jszip.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
