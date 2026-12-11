@@ -1,4 +1,4 @@
-# TRCF Vistorias — v1.0.0
+# TRCF Vistorias — v1.0.1
 
 App web instalável (PWA) para registrar vistorias de obras no celular (Android e iPhone). Derivado do Vistor.IA Generator. Funciona sem internet e sem IA. Tudo fica no aparelho até o usuário baixar o ZIP.
 
