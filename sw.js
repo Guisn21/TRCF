@@ -1,6 +1,7 @@
 // Cache do "casco" do app para funcionar sem internet.
 // Ao publicar uma nova versão, altere CACHE para forçar a atualização.
-// Prefixo próprio: o Vistor.IA usa o mesmo domínio e o mesmo armazenamento de cache.
+// Prefixo próprio: outros apps no mesmo domínio (ex.: Vistor.IA) dividem o armazenamento de cache;
+// este app só cria, usa e apaga caches com este prefixo.
 const PREFIX = 'trcf-vistorias-';
 const CACHE = PREFIX + 'v1.0.0';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'vendor/piexif.js',
@@ -18,8 +19,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || u.origin !== location.origin) return; // APIs externas vão direto à rede
   // Navegação usa a rede e, sem internet, o index em cache.
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).catch(() => caches.match('index.html')));
+    e.respondWith(fetch(e.request).catch(() => caches.open(CACHE).then(c => c.match('index.html'))));
     return;
   }
-  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+  // Procura só no cache deste app (não nos caches de outros apps do mesmo domínio).
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request)).then(r => r || fetch(e.request)));
 });

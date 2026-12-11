@@ -8,7 +8,7 @@ const view = $('#view');
 
 // ---------- Banco local (IndexedDB) ----------
 // Arquivos são guardados como ArrayBuffer + tipo (mais estável no Safari do que Blob).
-// Nome próprio: o TRCF e o Vistor.IA ficam no mesmo domínio (guisn21.github.io) e não podem dividir o banco.
+// Nome próprio: outros apps no mesmo domínio (ex.: Vistor.IA) não podem dividir o banco com este.
 const DB_NAME = 'trcf-vistorias', DB_VER = 1;
 let dbp;
 function db() {
@@ -462,9 +462,22 @@ function jpegWithExif(foto, op, vist) {
 
 // ---------- Relatório DOCX e ZIP ----------
 let docxLib;
+// Cópia reduzida da foto para dentro do relatório (a foto original, em tamanho cheio, vai no ZIP).
+const DOCX_FOTO = { maxSide: 1400, jpegQuality: 0.85, larguraPx: 300, alturaMaxPx: 300 };
+async function fotoParaDocx(f) {
+  const bmp = await createImageBitmap(toBlob(f.jpg));
+  const k = Math.min(1, DOCX_FOTO.maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', DOCX_FOTO.jpegQuality));
+  // Tamanho na página: largura fixa; foto em pé limitada pela altura.
+  let w = DOCX_FOTO.larguraPx, h = w * c.height / c.width;
+  if (h > DOCX_FOTO.alturaMaxPx) { h = DOCX_FOTO.alturaMaxPx; w = h * c.width / c.height; }
+  return { data: new Uint8Array(await blob.arrayBuffer()), w: Math.round(w), h: Math.round(h) };
+}
 async function buildDocx(op, vist, fotos, names) {
   docxLib ||= await import('./vendor/docx.mjs');
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, PageOrientation, ShadingType, BorderStyle } = docxLib;
+  const { Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, AlignmentType, PageOrientation, ShadingType, BorderStyle } = docxLib;
   const border = { style: BorderStyle.SINGLE, size: 4, color: '999999' };
   const borders = { top: border, bottom: border, left: border, right: border };
   const P = (text, opts = {}) => new Paragraph({ children: [new TextRun({ text: String(text ?? ''), size: opts.size || 18, bold: opts.bold })], alignment: opts.align });
@@ -477,26 +490,32 @@ async function buildDocx(op, vist, fotos, names) {
   // A4 paisagem: 16838 x 11906 DXA; margens de 720 → largura útil 15398.
   const W = 15398;
   const geral = [
-    ['Código da Obra', op.numero], ['Dono da Obra', op.tomador], ['Empreendimento', op.empreendimento],
+    ['Código da Obra', op.numero], ['Dono da Obra', op.tomador], ['Empreiteiro', op.empreiteiro || '—'],
+    ['Empreendimento', op.empreendimento],
     ['Vistoria', `${codVist(vist)}${vist.identificacao ? ' — ' + vist.identificacao : ''}`],
     ['Data da vistoria', fmtDate(vist.data)],
-    ['Fotos registradas', String(fotos.length)],
-    ['Horário', fotos.length ? `${fmtTime(fotos[0].tiradaEm)} a ${fmtTime(fotos[fotos.length - 1].tiradaEm)}` : '—'],
   ];
   const tGeral = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [3200, W - 3200],
     rows: geral.map(([k, v]) => new TableRow({ children: [cell(k, 3200, { head: true }), cell(v, W - 3200)] })) });
+  // Colunas (como o modelo enviado pelo Gui): Código | Registo (imagem) | Observação | Horário | Coordenadas | Direção.
   const cols = [
-    ['Código', 1150], ['Arquivo da foto', 2000], ['Horário', 950], ['Coordenadas (precisão)', 2000],
-    ['Direção (bússola)', 1250], ['Observação escrita', 0],
+    ['Código', 1150], ['Registo', 4900], ['Observação', 0], ['Horário', 950],
+    ['Coordenadas (precisão)', 2000], ['Direção (bússola)', 1500],
   ];
-  cols[5][1] = W - cols.slice(0, 5).reduce((s, c) => s + c[1], 0);
+  cols[2][1] = W - cols.reduce((s, c) => s + c[1], 0);
   const rows = [new TableRow({ tableHeader: true, children: cols.map(([t, w]) => cell(t, w, { head: true })) })];
   for (const f of fotos) {
-    const g = f.geo;
-    const vals = [codFoto(vist, f), names[f.id].foto, fmtTime(f.tiradaEm),
+    const g = f.geo, img = await fotoParaDocx(f);
+    const celFoto = new TableCell({
+      width: { size: cols[1][1], type: WidthType.DXA }, borders, margins: { top: 60, bottom: 60, left: 80, right: 80 },
+      children: [
+        new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: 'jpg', data: img.data, transformation: { width: img.w, height: img.h } })] }),
+      ],
+    });
+    const vals = [codFoto(vist, f), null, f.obs || '—', fmtTime(f.tiradaEm),
       g ? `Lat ${g.lat.toFixed(6)}\nLon ${g.lon.toFixed(6)}\n(${fmtPrec(g)})` : 'Sem coordenadas (sem sinal de GPS)',
-      fmtDirecaoRef(f), f.obs || '—'];
-    rows.push(new TableRow({ cantSplit: true, children: vals.map((v, i) => cell(v, cols[i][1])) }));
+      fmtDirecaoRef(f)];
+    rows.push(new TableRow({ cantSplit: true, children: vals.map((v, i) => i === 1 ? celFoto : cell(v, cols[i][1])) }));
   }
   const tFotos = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: cols.map(c => c[1]), rows });
   const doc = new Document({
@@ -506,7 +525,7 @@ async function buildDocx(op, vist, fotos, names) {
       children: [
         new Paragraph({ children: [new TextRun({ text: 'RELATÓRIO FOTOGRÁFICO DE VISTORIA', bold: true, size: 28 })], alignment: AlignmentType.CENTER, spacing: { after: 200 } }),
         tGeral,
-        new Paragraph({ children: [new TextRun({ text: 'Registros fotográficos', bold: true, size: 22 })], spacing: { before: 300, after: 120 } }),
+        new Paragraph({ children: [new TextRun({ text: 'Registos fotográficos', bold: true, size: 22 })], spacing: { before: 300, after: 120 } }),
         tFotos,
         new Paragraph({ children: [new TextRun({ text: `Gerado por TRCF Vistorias ${APP_VERSION} em ${fmtDT(Date.now())}. Coordenadas em WGS-84. Direção da câmera: bússola do app (norte magnético) ou dado gravado pela câmera do celular, quando houver; pode ter erro perto de estruturas metálicas. Os arquivos de foto citados e o mapa (.kml) estão no mesmo ZIP deste relatório.`, size: 16, italics: true })], spacing: { before: 200 } }),
       ],
@@ -534,7 +553,7 @@ function buildKml(op, vist, fotos, names) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
   <name>${xml(`${op.numero} ${codVist(vist)} ${fmtDate(vist.data)}${vist.identificacao ? ' - ' + vist.identificacao : ''}`)}</name>
-  <description>${xml(`${op.empreendimento} | ${op.tomador}. Setas: direção da câmera (ver a referência de norte em cada foto).`)}</description>
+  <description>${xml(`${op.empreendimento} | ${op.tomador}${op.empreiteiro ? ' | ' + op.empreiteiro : ''}. Setas: direção da câmera (ver a referência de norte em cada foto).`)}</description>
 ${marcas.join('\n')}
 </Document></kml>
 `;
@@ -579,16 +598,17 @@ async function renderCadastro(editId) {
   view.innerHTML = `<div class="card">
     <label>Dono da Obra *</label><input id="tom" maxlength="256" autocomplete="off" value="${esc(ed?.tomador || '')}">
     <label>Código da Obra *</label><input id="num" maxlength="60" autocomplete="off" value="${esc(ed?.numero || '')}">
+    <label>Empreiteiro</label><input id="empr" maxlength="256" autocomplete="off" value="${esc(ed?.empreiteiro || '')}">
     <label>Empreendimento *</label><input id="emp" maxlength="256" autocomplete="off" value="${esc(ed?.empreendimento || '')}">
     <div class="stack"><button class="btn" id="salvar">${ed ? 'Salvar alterações' : 'Salvar'}</button>${ed ? '<button class="btn sec" id="cancelarEd">Cancelar</button>' : ''}</div></div>
     ${ed ? '<p class="muted small">As alterações valem também para as vistorias já registradas desta obra e para os próximos ZIPs gerados. ZIPs já baixados não mudam.</p>' : ''}`;
   if (ed) $('#cancelarEd').onclick = () => location.replace('#/op/' + ed.id);
   $('#salvar').onclick = async () => {
-    const tomador = $('#tom').value.trim(), numero = $('#num').value.trim(), empreendimento = $('#emp').value.trim();
+    const tomador = $('#tom').value.trim(), numero = $('#num').value.trim(), empreendimento = $('#emp').value.trim(), empreiteiro = $('#empr').value.trim();
     if (!tomador || !numero || !empreendimento) return toast('Preencha dono da obra, código da obra e empreendimento.');
     if ((await all('ops')).some(o => norm(o.numero) === norm(numero) && o.id !== ed?.id)) return toast('Já existe uma obra com esse código.', 4000);
-    if (ed) { Object.assign(ed, { tomador, numero, empreendimento, atualizadoEm: Date.now() }); await put('ops', ed); toast('Obra atualizada.'); return location.replace('#/op/' + ed.id); }
-    const op = { id: uid(), tomador, numero, empreendimento, vistSeq: 0, criadoEm: Date.now() };
+    if (ed) { Object.assign(ed, { tomador, numero, empreiteiro, empreendimento, atualizadoEm: Date.now() }); await put('ops', ed); toast('Obra atualizada.'); return location.replace('#/op/' + ed.id); }
+    const op = { id: uid(), tomador, numero, empreiteiro, empreendimento, vistSeq: 0, criadoEm: Date.now() };
     await put('ops', op);
     location.replace('#/op/' + op.id);
   };
@@ -597,13 +617,13 @@ async function renderCadastro(editId) {
 async function renderSelecionar() {
   setHeader('Selecionar obra', '#/');
   const ops = (await all('ops')).sort((a, b) => a.numero.localeCompare(b.numero));
-  view.innerHTML = `<input id="q" type="search" placeholder="Buscar por dono, código ou empreendimento" autocomplete="off">
+  view.innerHTML = `<input id="q" type="search" placeholder="Buscar por dono, empreiteiro, código ou empreendimento" autocomplete="off">
     <div id="res" style="margin-top:12px"></div>`;
   const draw = () => {
     const q = norm($('#q').value), qd = $('#q').value.replace(/\D/g, '');
-    const list = ops.filter(o => !q || norm(o.tomador).includes(q) || norm(o.empreendimento).includes(q) || norm(o.numero).includes(q) || (qd && o.numero.replace(/\D/g, '').includes(qd)));
+    const list = ops.filter(o => !q || norm(o.tomador).includes(q) || norm(o.empreiteiro).includes(q) || norm(o.empreendimento).includes(q) || norm(o.numero).includes(q) || (qd && o.numero.replace(/\D/g, '').includes(qd)));
     $('#res').innerHTML = list.length ? list.map(o => `<div class="card list-item" data-id="${o.id}">
-      <div><b>${esc(o.numero)}</b><div>${esc(o.empreendimento)}</div><div class="muted small">${esc(o.tomador)}</div></div><button class="trash" data-del="${o.id}" aria-label="Excluir">${ICON.lixeira}</button></div>`).join('')
+      <div><b>${esc(o.numero)}</b><div>${esc(o.empreendimento)}</div><div class="muted small">${esc(o.tomador)}${o.empreiteiro ? ' · ' + esc(o.empreiteiro) : ''}</div></div><button class="trash" data-del="${o.id}" aria-label="Excluir">${ICON.lixeira}</button></div>`).join('')
       : `<p class="muted">${ops.length ? 'Nenhuma obra encontrada.' : 'Nenhuma obra cadastrada.'}</p>`;
     $('#res').querySelectorAll('[data-id]').forEach(el => el.onclick = e => {
       if (e.target.closest('[data-del]')) return excluirOperacao(el.dataset.id);
@@ -626,7 +646,7 @@ async function renderOp(id) {
   startGeo();
   const abertas = (await byIndex('vists', 'opId', id)).filter(v => v.status === 'aberta');
   view.innerHTML = `
-    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}</div></div>
+    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}${op.empreiteiro ? ' · Empreiteiro: ' + esc(op.empreiteiro) : ''}</div></div>
       <button class="edit" id="editarOp" aria-label="Editar obra">${ICON.lapis}</button></div>
     <button class="btn big" id="rapido">📷 INICIAR VISTORIA</button>
     <button class="btn big sec" id="pausada">CONTINUAR VISTORIA PAUSADA${abertas.length ? ` (${abertas.length})` : ''}</button>
@@ -831,7 +851,7 @@ async function renderConsulta(opId) {
   const op = await get('ops', opId); if (!op) return location.replace('#/');
   setHeader('Consultar vistorias', '#/op/' + opId);
   const vists = await byIndex('vists', 'opId', opId);
-  view.innerHTML = `<div class="card"><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}</div></div>
+  view.innerHTML = `<div class="card"><b>${esc(op.numero)}</b><div>${esc(op.empreendimento)}</div><div class="muted small">${esc(op.tomador)}${op.empreiteiro ? ' · Empreiteiro: ' + esc(op.empreiteiro) : ''}</div></div>
     <div class="card">
       <div class="row2"><div><label>Data (de)</label><input id="fDe" type="date"></div><div><label>Data (até)</label><input id="fAte" type="date"></div></div>
       <div class="stack"><button class="btn sec" id="limpar">Limpar filtros</button></div></div>
